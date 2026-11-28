@@ -13,6 +13,9 @@ struct StorageDraft: Identifiable, Equatable, Sendable, Codable {
     var isEditable: Bool { readOnlyReason == nil }
     var occupiedCount: Int { slots.filter { $0.item != nil }.count }
     var title: String { "\(ExistingSaveValue.locationTitle(location)) · \(name)" }
+    var searchableText: String {
+        "\(title) \(location) \(coordinate) " + slots.compactMap { $0.item?.localizedName }.joined(separator: " ")
+    }
 }
 
 extension InventoryItemDraft {
@@ -31,8 +34,7 @@ struct StorageSearchResult: Identifiable {
         return storages.compactMap { storage in
             guard !term.isEmpty else { return Self(storage: storage, matchingSlots: []) }
             let slots = storage.slots.filter { $0.item?.matchesStorageQuery(term) == true }
-            let place = "\(storage.title) \(storage.location) \(storage.coordinate)"
-            guard !slots.isEmpty || place.localizedCaseInsensitiveContains(term) else { return nil }
+            guard !slots.isEmpty || storage.searchableText.localizedCaseInsensitiveContains(term) else { return nil }
             return Self(storage: storage, matchingSlots: slots)
         }
     }

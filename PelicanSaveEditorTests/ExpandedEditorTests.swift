@@ -37,7 +37,7 @@ final class ExpandedEditorTests: XCTestCase {
             XCTAssertEqual(slot.item?.quality, 2)
             XCTAssertEqual(slot, shedHit.storage.slots[slot.id])
         }
-        for query in ["Shed_abc", storages[1].coordinate] {
+        for query in ["Shed_abc", storages[1].coordinate, "\(storages[1].coordinate) \(parsnip.localizedName)"] {
             let hits = StorageSearchResult.find(in: storages, query: query)
             XCTAssertEqual(hits.map(\.id), [storages[1].id])
             XCTAssertTrue(hits.allSatisfy { $0.matchingSlots.isEmpty })
@@ -49,6 +49,7 @@ final class ExpandedEditorTests: XCTestCase {
     }
 
     func testStorageSearchIncludesReadOnlyContainersAndUnknownItems() throws {
+        XCTAssertEqual(qualityName(3), "品质 3")
         let xml = ExpandedEditorFixture.xml
             .replacingOccurrences(of: "<globalInventoryId/>", with: "<globalInventoryId>Junimo</globalInventoryId>")
             .replacingOccurrences(of: "<itemId>24</itemId>", with: "<itemId>Mod.UnknownCrop</itemId>")

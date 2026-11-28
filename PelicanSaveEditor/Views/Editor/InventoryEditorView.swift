@@ -491,10 +491,11 @@ private struct InventorySlotEditorView: View {
 
 func qualityName(_ value: Int) -> String {
     switch value {
+    case 0: "普通"
     case 1: "银星"
     case 2: "金星"
     case 4: "铱星"
-    default: "普通"
+    default: "品质 \(value)"
     }
 }
 
