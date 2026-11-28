@@ -20,6 +20,47 @@ final class ExpandedEditorTests: XCTestCase {
         XCTAssertEqual(Set(parsed.draft.storages.map(\.id)).count, 3)
     }
 
+    func testStorageSearchLocatesCurrentStacksByChineseNameOriginalNameAndID() throws {
+        var storages = try parse().draft.storages
+        let parsnip = try XCTUnwrap(storages[1].slots[0].item)
+        storages[1].slots[0].item = nil
+        storages[1].slots[17].item = parsnip
+        storages[1].slots[17].item?.stack = 42
+        storages[1].slots[17].item?.quality = 2
+        for query in [" 防风草 ", "PARSNIP", "24"] {
+            let hits = StorageSearchResult.find(in: storages, query: query)
+            XCTAssertEqual(hits.map(\.id), storages.map(\.id))
+            XCTAssertEqual(hits.map { $0.matchingSlots.map(\.id) }, [[0], [17], [0]])
+            let shedHit = try XCTUnwrap(hits.first { $0.storage.location == "Shed_abc" })
+            let slot = try XCTUnwrap(shedHit.matchingSlots.first)
+            XCTAssertEqual(slot.item?.stack, 42)
+            XCTAssertEqual(slot.item?.quality, 2)
+            XCTAssertEqual(slot, shedHit.storage.slots[slot.id])
+        }
+        for query in ["Shed_abc", storages[1].coordinate] {
+            let hits = StorageSearchResult.find(in: storages, query: query)
+            XCTAssertEqual(hits.map(\.id), [storages[1].id])
+            XCTAssertTrue(hits.allSatisfy { $0.matchingSlots.isEmpty })
+        }
+        let unfiltered = StorageSearchResult.find(in: storages, query: "  ")
+        XCTAssertEqual(unfiltered.map(\.id), storages.map(\.id))
+        XCTAssertTrue(unfiltered.allSatisfy { $0.matchingSlots.isEmpty })
+        XCTAssertTrue(StorageSearchResult.find(in: storages, query: "missing item").isEmpty)
+    }
+
+    func testStorageSearchIncludesReadOnlyContainersAndUnknownItems() throws {
+        let xml = ExpandedEditorFixture.xml
+            .replacingOccurrences(of: "<globalInventoryId/>", with: "<globalInventoryId>Junimo</globalInventoryId>")
+            .replacingOccurrences(of: "<itemId>24</itemId>", with: "<itemId>Mod.UnknownCrop</itemId>")
+        let hits = StorageSearchResult.find(in: try parse(xml).draft.storages, query: "unknowncrop")
+        XCTAssertEqual(hits.map(\.storage.location), ["Farm", "Shed_abc", "FarmHouse"])
+        XCTAssertEqual(hits.map(\.storage.isEditable), [false, false, true])
+        for hit in hits {
+            XCTAssertEqual(hit.matchingSlots.map(\.id), [0])
+            XCTAssertEqual(hit.matchingSlots.first?.item?.isEditable, false)
+        }
+    }
+
     func testChestQuantityPreservesQualitySpellingMetadataOtherContainersAndSummary() throws {
         let parsed = try parse()
         var draft = parsed.draft

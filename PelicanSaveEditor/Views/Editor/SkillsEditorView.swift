@@ -33,7 +33,8 @@ struct SkillsEditorView: View {
                         )
 
                         LabeledContent("经验值") {
-                            TextField("0", value: experienceBinding(index), format: .number)
+                            DraftTextField("0", session: session, value: experienceBinding(index))
+                                .id(skill.key)
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                         }
@@ -75,8 +76,11 @@ struct SkillsEditorView: View {
                     || session.draft.progress.professionIDs != session.originalDraft.progress.professionIDs {
                     Section("技能草稿") {
                         Button("撤销全部技能与职业修改", systemImage: "arrow.uturn.backward") {
-                            session.draft.skills = session.originalDraft.skills
-                            session.draft.progress.professionIDs = session.originalDraft.progress.professionIDs
+                            let original = session.originalDraft
+                            session.updateDraft { draft in
+                                draft.skills = original.skills
+                                draft.progress.professionIDs = original.progress.professionIDs
+                            }
                         }
                     }
                 }

@@ -158,7 +158,8 @@ private struct RelationshipRow: View {
             }
 
             LabeledContent("直接输入好感") {
-                TextField("好感点数", value: pointsBinding, format: .number)
+                DraftTextField("好感点数", session: session, value: pointsBinding)
+                    .id(friend.name)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .accessibilityLabel("\(friend.localizedName) 好感点数")
@@ -220,13 +221,15 @@ private struct RelationshipRow: View {
     private var statusBinding: Binding<RelationshipStatus> {
         Binding(
             get: { session.draft.friendships[index].status },
-            set: {
-                guard $0 == .friendly || $0 == .dating else { return }
-                session.draft.friendships[index].status = $0
-                session.draft.friendships[index].points = min(
-                    session.draft.friendships[index].points,
-                    $0 == .friendly ? 2_249 : 2_749
-                )
+            set: { status in
+                guard status == .friendly || status == .dating else { return }
+                session.updateDraft { draft in
+                    draft.friendships[index].status = status
+                    draft.friendships[index].points = min(
+                        draft.friendships[index].points,
+                        status == .friendly ? 2_249 : 2_749
+                    )
+                }
             }
         )
     }

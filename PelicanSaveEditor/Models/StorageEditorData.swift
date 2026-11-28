@@ -13,7 +13,29 @@ struct StorageDraft: Identifiable, Equatable, Sendable, Codable {
     var isEditable: Bool { readOnlyReason == nil }
     var occupiedCount: Int { slots.filter { $0.item != nil }.count }
     var title: String { "\(ExistingSaveValue.locationTitle(location)) · \(name)" }
-    var searchableText: String { "\(title) \(location) \(coordinate) " + slots.compactMap { $0.item?.localizedName }.joined(separator: " ") }
+}
+
+extension InventoryItemDraft {
+    func matchesStorageQuery(_ query: String) -> Bool {
+        "\(localizedName) \(name) \(itemID)".localizedCaseInsensitiveContains(query)
+    }
+}
+
+struct StorageSearchResult: Identifiable {
+    let storage: StorageDraft
+    let matchingSlots: [InventorySlotDraft]
+    var id: String { storage.id }
+
+    static func find(in storages: [StorageDraft], query: String) -> [Self] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return storages.compactMap { storage in
+            guard !term.isEmpty else { return Self(storage: storage, matchingSlots: []) }
+            let slots = storage.slots.filter { $0.item?.matchesStorageQuery(term) == true }
+            let place = "\(storage.title) \(storage.location) \(storage.coordinate)"
+            guard !slots.isEmpty || place.localizedCaseInsensitiveContains(term) else { return nil }
+            return Self(storage: storage, matchingSlots: slots)
+        }
+    }
 }
 
 enum StorageEditorRules {

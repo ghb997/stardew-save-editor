@@ -35,13 +35,13 @@ struct CharacterEditorView: View {
                 }
 
                 Section {
-                    TextField("玩家名称", text: $session.draft.playerName)
+                    DraftTextField("玩家名称", session: session, text: $session.draft.playerName)
                         .submitLabel(.done)
                         .onSubmit { KeyboardReturnAction.dismiss() }
-                    TextField("农场名称", text: $session.draft.farmName)
+                    DraftTextField("农场名称", session: session, text: $session.draft.farmName)
                         .submitLabel(.done)
                         .onSubmit { KeyboardReturnAction.dismiss() }
-                    TextField("最喜欢的东西", text: $session.draft.favoriteThing)
+                    DraftTextField("最喜欢的东西", session: session, text: $session.draft.favoriteThing)
                         .accessibilityIdentifier("character.favorite")
                         .submitLabel(.done)
                         .onSubmit { KeyboardReturnAction.dismiss() }
@@ -51,18 +51,18 @@ struct CharacterEditorView: View {
 
                 Section {
                     LabeledContent("金钱") {
-                        TextField("0", value: $session.draft.money, format: .number)
+                        DraftTextField("0", session: session, value: $session.draft.money)
                             .accessibilityIdentifier("character.money")
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
                     LabeledContent("最大生命") {
-                        TextField("100", value: $session.draft.maxHealth, format: .number)
+                        DraftTextField("100", session: session, value: $session.draft.maxHealth)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
                     LabeledContent("最大体力") {
-                        TextField("270", value: $session.draft.maxStamina, format: .number)
+                        DraftTextField("270", session: session, value: $session.draft.maxStamina)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }

@@ -4,6 +4,31 @@ final class ExpandedEditorUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
+    func testFindItemAcrossContainersAndOpenMatchingSlot() throws {
+        let app = try launch("storage")
+        defer { app.terminate() }
+        let search = app.searchFields.firstMatch
+        try tap(search, app, downFirst: true)
+        search.typeText("24\n")
+        let matches = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "storage.match."))
+        let shed = matches.matching(NSPredicate(format: "label CONTAINS %@", "X 4 · Y 5")).firstMatch
+        try tap(shed, app)
+        XCTAssertTrue(app.navigationBars["第 1 格"].waitForExistence(timeout: 10))
+        let quantity = app.textFields["storage.quantity"]
+        XCTAssertEqual(quantity.value as? String, "5")
+        try tap(app.buttons["storage.quantity.clear"], app)
+        try tap(quantity, app)
+        quantity.typeText("41")
+        try tap(app.buttons["storage.apply"], app)
+        XCTAssertTrue(shed.waitForExistence(timeout: 10))
+        XCTAssertTrue(shed.label.contains("×41"), app.debugDescription)
+        let farm = matches.matching(NSPredicate(format: "label CONTAINS %@", "X 10 · Y 12")).firstMatch
+        if !farm.exists { app.swipeDown() }
+        XCTAssertTrue(farm.waitForExistence(timeout: 10))
+        XCTAssertTrue(farm.label.contains("×5"), app.debugDescription)
+    }
+
+    @MainActor
     func testChestQuantityDraftAndReview() throws {
         let app = try launch("storage")
         defer { app.terminate() }

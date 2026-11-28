@@ -362,7 +362,8 @@ private struct InventorySlotEditorView: View {
                     if item.isEditable, session.draft.canUseInventorySlot(slotIndex) {
                         Section("数量与品质") {
                             LabeledContent("直接输入数量") {
-                                TextField("1…999", value: stackBinding, format: .number)
+                                DraftTextField("1…999", session: session, value: stackBinding)
+                                    .id(slotIndex)
                                     .keyboardType(.numberPad)
                                     .multilineTextAlignment(.trailing)
                                     .accessibilityLabel("物品数量，1 至 999")
@@ -471,8 +472,10 @@ private struct InventorySlotEditorView: View {
 
     private func moveItem() {
         guard let targetSlot, emptyTargets.contains(targetSlot) else { return }
-        session.draft.inventory[targetSlot].item = session.draft.inventory[slotIndex].item
-        session.draft.inventory[slotIndex].item = nil
+        session.updateDraft { draft in
+            draft.inventory[targetSlot].item = draft.inventory[slotIndex].item
+            draft.inventory[slotIndex].item = nil
+        }
         dismiss()
     }
 

@@ -68,13 +68,15 @@ struct ProgressEditorView: View {
                     Section("进度草稿") {
                         Button("撤销财富与矿洞修改", systemImage: "arrow.uturn.backward") {
                             let original = session.originalDraft.progress
-                            session.draft.progress.qiGems = original.qiGems
-                            session.draft.progress.clubCoins = original.clubCoins
-                            session.draft.progress.totalMoneyEarned = original.totalMoneyEarned
-                            session.draft.progress.goldenWalnuts = original.goldenWalnuts
-                            session.draft.progress.piecesOfHay = original.piecesOfHay
-                            session.draft.progress.deepestMineLevel = original.deepestMineLevel
-                            session.draft.progress.mineLowestLevelReached = original.mineLowestLevelReached
+                            session.updateDraft { draft in
+                                draft.progress.qiGems = original.qiGems
+                                draft.progress.clubCoins = original.clubCoins
+                                draft.progress.totalMoneyEarned = original.totalMoneyEarned
+                                draft.progress.goldenWalnuts = original.goldenWalnuts
+                                draft.progress.piecesOfHay = original.piecesOfHay
+                                draft.progress.deepestMineLevel = original.deepestMineLevel
+                                draft.progress.mineLowestLevelReached = original.mineLowestLevelReached
+                            }
                         }
                     }
                 }
@@ -92,7 +94,7 @@ struct ProgressEditorView: View {
     ) -> some View {
         if session.draft.progress[keyPath: keyPath] != nil {
             LabeledContent {
-                TextField("0", value: optionalIntBinding(keyPath), format: .number)
+                DraftTextField("0", session: session, value: optionalIntBinding(keyPath))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
             } label: {

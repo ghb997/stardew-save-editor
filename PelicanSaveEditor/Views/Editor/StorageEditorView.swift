@@ -5,22 +5,27 @@ struct StorageEditorView: View {
     let catalog: [CatalogItem]
     @State private var search = ""
     @State private var editedOnly = false
-    private var visible: [StorageDraft] {
-        session.draft.storages.filter { storage in
-            (search.isEmpty || storage.searchableText.localizedCaseInsensitiveContains(search))
-                && (!editedOnly || session.originalDraft.storages.first(where: { $0.id == storage.id }) != storage)
+    @State private var selectedMatch: LocatedStorageSlot?
+    private var results: [StorageSearchResult] {
+        let storages = session.draft.storages
+        guard editedOnly else { return StorageSearchResult.find(in: storages, query: search) }
+        let edited = storages.filter { storage in
+            session.originalDraft.storages.first(where: { $0.id == storage.id }) != storage
         }
+        return StorageSearchResult.find(in: edited, query: search)
     }
     var body: some View {
+        let visible = results
         Group {
             GameList {
                 Section {
-                    Text("找到 \(session.draft.storages.count) 个容器").font(.headline)
+                    Text("找到 \(visible.count) 个容器").font(.headline)
                     Toggle("仅显示已修改", isOn: $editedOnly)
                     Text("包含农场、室内及其他存档地点。标准箱子和冰箱为 36 格，大箱子为 70 格。")
                         .font(.caption).foregroundStyle(AppTheme.secondary)
                 }
-                ForEach(visible) { storage in
+                ForEach(visible) { result in
+                    let storage = result.storage
                     NavigationLink {
                         StorageContentsView(session: session, storageID: storage.id, catalog: catalog)
                     } label: {
@@ -33,17 +38,50 @@ struct StorageEditorView: View {
                         }.padding(.vertical, 4)
                     }
                     .accessibilityIdentifier("storage.container.\(storage.id)")
+                    ForEach(result.matchingSlots) { slot in
+                        if let item = slot.item {
+                            Button {
+                                selectedMatch = LocatedStorageSlot(storageID: storage.id, slotID: slot.id)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    ItemArtworkView(item: item, size: 38)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("\(item.localizedName) ×\(item.stack) · \(qualityName(item.quality))")
+                                            .foregroundStyle(AppTheme.ink)
+                                        Text("\(storage.title) · \(storage.coordinate) · 第 \(slot.id + 1) 格")
+                                            .font(.caption).foregroundStyle(AppTheme.secondary)
+                                    }
+                                    if !storage.isEditable || !item.isEditable {
+                                        Image(systemName: "lock").accessibilityLabel("只读")
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("storage.match.\(storage.id).\(slot.id)")
+                        }
+                    }
                 }
                 if visible.isEmpty {
-                    ContentUnavailableView(session.draft.storages.isEmpty ? "未找到箱子或冰箱" : "没有符合条件的容器",
-                        systemImage: "shippingbox", description: Text("仅显示存档中已有的容器。可按地点、坐标或物品名称搜索。"))
+                    ContentUnavailableView(session.draft.storages.isEmpty ? "未找到箱子或冰箱" : "没有符合条件的容器或物品",
+                        systemImage: "shippingbox", description: Text("可按地点、坐标、物品名称或 ID 搜索。"))
                 }
             }
             .navigationTitle("容器列表").navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "地点、坐标或物品名称")
+            .searchable(text: $search, prompt: "地点、坐标、物品名称或 ID")
             .onSubmit(of: .search) { KeyboardReturnAction.dismiss() }
+            .sheet(item: $selectedMatch) { selected in
+                if let storage = session.draft.storages.first(where: { $0.id == selected.storageID }),
+                   storage.slots.indices.contains(selected.slotID) {
+                    StorageSlotSheet(session: session, storage: storage, index: selected.slotID, catalog: catalog)
+                }
+            }
         }
     }
+}
+
+private struct LocatedStorageSlot: Identifiable {
+    let storageID: String
+    let slotID: Int
+    var id: String { "\(storageID)/\(slotID)" }
 }
 
 private struct StorageSlotSelection: Identifiable { let id: Int }
@@ -71,7 +109,7 @@ private struct StorageContentsView: View {
                 Section("\(storage.occupiedCount) / \(storage.capacity) 格") {
                     ForEach(storage.slots.filter { slot in
                         (!occupiedOnly || slot.item != nil) && (search.isEmpty || String(slot.id + 1) == search
-                            || slot.item.map { "\($0.localizedName) \($0.name) \($0.itemID)".localizedCaseInsensitiveContains(search) } == true)
+                            || slot.item?.matchesStorageQuery(search) == true)
                     }) { slot in
                         Button { selection = StorageSlotSelection(id: slot.id) } label: {
                             HStack(spacing: 12) {
@@ -134,6 +172,7 @@ private struct StorageSlotSheet: View {
         NavigationStack {
             GameForm {
                 Section {
+                    LabeledContent("容器", value: "\(storage.title) · \(storage.coordinate)")
                     if let item {
                         HStack { ItemArtworkView(item: item, size: 48); Text(item.localizedName).font(.headline) }
                         LabeledContent("物品 ID", value: item.itemID)

@@ -94,9 +94,7 @@ struct RecipesEditorView: View {
         }
         .alert("解锁全部配方？", isPresented: $showingUnlockAllConfirmation) {
             Button("全部解锁") {
-                for index in session.draft.recipes.indices where session.draft.recipes[index].isEditable {
-                    session.draft.recipes[index].unlocked = true
-                }
+                unlock(kind: nil)
             }
             Button("取消", role: .cancel) {}
         }
@@ -112,9 +110,14 @@ struct RecipesEditorView: View {
         )
     }
 
-    private func unlock(kind: RecipeKind) {
-        for index in session.draft.recipes.indices where session.draft.recipes[index].kind == kind && session.draft.recipes[index].isEditable {
-            session.draft.recipes[index].unlocked = true
+    private func unlock(kind: RecipeKind?) {
+        session.updateDraft { draft in
+            for index in draft.recipes.indices {
+                let recipe = draft.recipes[index]
+                if recipe.isEditable && (kind == nil || kind == recipe.kind) {
+                    draft.recipes[index].unlocked = true
+                }
+            }
         }
     }
 }

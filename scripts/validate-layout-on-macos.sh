@@ -38,7 +38,12 @@ args=(
     -derivedDataPath "${LAYOUT_DERIVED_DIR:-artifacts/ipad-layout/DerivedData}" -parallel-testing-enabled NO
     -resultBundlePath "$output_dir/tests.xcresult" CODE_SIGNING_ALLOWED=NO
 )
-if [[ "${LAYOUT_SCOPE:-layout}" == export-flow ]]; then
+if [[ "${LAYOUT_SCOPE:-layout}" == undo-storage ]]; then
+    args+=(-only-testing:PelicanSaveEditorTests)
+    args+=(-only-testing:PelicanSaveEditorUITests/PelicanBrandUITests/testNumericInputCanReturnReviewAndUndoWithoutLosingDraft)
+    args+=(-only-testing:PelicanSaveEditorUITests/ExpandedEditorUITests/testFindItemAcrossContainersAndOpenMatchingSlot)
+    args+=(-only-testing:PelicanSaveEditorUITests/PersistenceUITests/testSaveAndExportRunsContinuouslyThenReturnsToSameEditor)
+elif [[ "${LAYOUT_SCOPE:-layout}" == export-flow ]]; then
     args+=(-only-testing:PelicanSaveEditorUITests/PersistenceUITests/testSaveAndExportRunsContinuouslyThenReturnsToSameEditor)
     args+=(-only-testing:PelicanSaveEditorUITests/PersistenceUITests/testCancelledExportCanResumeAfterRelaunchWithoutSavingAgain)
     args+=(-only-testing:PelicanSaveEditorUITests/PersistenceUITests/testWrongFarmIsRejectedAndCorrectTargetCanBeSelectedAgain)

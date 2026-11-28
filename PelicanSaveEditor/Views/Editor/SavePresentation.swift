@@ -37,6 +37,45 @@ extension SaveSession {
     }
 }
 
+/// A text field writes through to the draft on every change. Only this field's
+/// writes share an undo step, so a button tap can still start its own action.
+struct DraftTextField<Value>: View {
+    let session: SaveSession
+    private let value: Binding<Value>
+    private let makeField: (Binding<Value>) -> TextField<Text>
+    @State private var inputID = UUID().uuidString
+    @FocusState private var focused: Bool
+
+    init(_ title: LocalizedStringKey, session: SaveSession, text: Binding<String>) where Value == String {
+        self.session = session
+        value = text
+        makeField = { TextField(title, text: $0) }
+    }
+
+    init(_ title: LocalizedStringKey, session: SaveSession, value: Binding<Int>,
+         format: IntegerFormatStyle<Int> = .number) where Value == Int {
+        self.session = session
+        self.value = value
+        makeField = { TextField(title, value: $0, format: format) }
+    }
+
+    var body: some View {
+        let grouped = Binding<Value>(
+            get: { value.wrappedValue },
+            set: { newValue in
+                session.withCoalescedInput(inputID) { value.wrappedValue = newValue }
+            }
+        )
+        makeField(grouped)
+            .focused($focused)
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { session.endCoalescedInput(inputID) }
+            }
+            .onSubmit { session.endCoalescedInput(inputID) }
+            .onDisappear { session.endCoalescedInput(inputID) }
+    }
+}
+
 /// A visible destination label distinguishes leaving the editor from ending text entry.
 struct EditorReturnButton: View {
     let title: String
@@ -66,6 +105,12 @@ struct DraftReviewBar: View {
     @Bindable var session: SaveSession
     let onReview: () -> Void
 
+    private var actionTitle: String {
+        if session.hasChanges { return "检查 \(session.diffs.count) 项更改并保存" }
+        if session.canUndoLastEdit { return "检查草稿与撤销" }
+        return session.source.mode == .importedCopy ? "继续导出 / 查看存档" : "查看存档与备份"
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             if let message = session.draftValidationMessage {
@@ -75,12 +120,10 @@ struct DraftReviewBar: View {
             }
             Button {
                 KeyboardReturnAction.dismiss()
+                session.endCoalescedInput()
                 onReview()
             } label: {
-                GameLabel(
-                    session.hasChanges ? "检查 \(session.diffs.count) 项更改并保存" : (session.source.mode == .importedCopy ? "继续导出 / 查看存档" : "查看存档与备份"),
-                    systemImage: "checkmark.circle.fill"
-                )
+                GameLabel(actionTitle, systemImage: "checkmark.circle.fill")
                 .font(.headline)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

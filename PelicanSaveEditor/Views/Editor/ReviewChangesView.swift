@@ -15,12 +15,15 @@ struct ReviewChangesView: View {
     private var farmSnapshot: FarmSnapshot? { session.farmSnapshot }
     private var isCopy: Bool { session.source.mode == .importedCopy }
     private var groupedDiffs: [SaveDiffGroup] { SaveDiffBuilder.grouped(session.diffs) }
+    private var reviewTitle: String {
+        if session.hasChanges { return "确认这 \(session.diffs.count) 项更改" }
+        return savedNotice == nil ? "没有待保存的更改" : "当前更改已保存"
+    }
 
     var body: some View {
         Group {
             if showingExport {
                 VerifiedExportView(session: session, returnTitle: returnTitle, onLater: {
-                    savedNotice = "已保存，待导出。可以继续编辑，也可以稍后从这里继续导出。"
                     showingExport = false
                 }, onFinish: { dismiss() })
             } else {
@@ -45,6 +48,9 @@ struct ReviewChangesView: View {
                         : "当前未保存的更改会被放弃，并从磁盘重新读取两份存档文件。")
         }
         .sheet(isPresented: $showingBackups) { BackupListView() }
+        .onChange(of: session.hasChanges) { _, hasChanges in
+            if hasChanges { savedNotice = nil }
+        }
         .allowsHitTesting(!store.isBusy)
         .interactiveDismissDisabled(store.isBusy)
     }
@@ -54,13 +60,14 @@ struct ReviewChangesView: View {
             GameList {
                 Section {
                     if isCopy { SaveFlowProgress(step: 1) }
-                    GameAssetLabel(session.hasChanges ? "确认这 \(session.diffs.count) 项更改" : "当前更改已保存",
-                                   assetName: "GameUIReview", iconSize: 28)
+                    GameAssetLabel(reviewTitle, assetName: "GameUIReview", iconSize: 28)
                         .font(.headline)
                     Text("\(session.draft.farmName) · \(session.draft.playerName)")
                         .font(.subheadline).foregroundStyle(AppTheme.secondary)
-                    Text(isCopy ? "确认后会先备份并保存副本，再带你选择游戏目录。" : session.source.mode.saveExplanation)
-                        .font(.subheadline)
+                    if session.hasChanges {
+                        Text(isCopy ? "确认后会先备份并保存副本，再带你选择游戏目录。" : session.source.mode.saveExplanation)
+                            .font(.subheadline)
+                    }
                     if !session.hasChanges, let savedNotice {
                         Text(savedNotice).foregroundStyle(AppTheme.progress)
                             .accessibilityIdentifier("review.saved.notice")
@@ -68,6 +75,13 @@ struct ReviewChangesView: View {
                         Text("副本保存在本机，可直接继续导出。")
                             .foregroundStyle(AppTheme.secondary)
                             .accessibilityIdentifier("review.saved.notice")
+                    }
+                    if session.canUndoLastEdit {
+                        Button("撤销上一步", systemImage: "arrow.uturn.backward") {
+                            session.undoLastEdit()
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("review.undo.last")
                     }
                 }
                 if let message = session.draftValidationMessage {
@@ -108,7 +122,7 @@ struct ReviewChangesView: View {
                                     Image(systemName: "arrow.right").font(.caption).accessibilityHidden(true)
                                     Text(diff.newValue).foregroundStyle(AppTheme.ink)
                                 }.font(.subheadline)
-                                Button("撤销这项更改", systemImage: "arrow.uturn.backward") { session.revert(diff: diff) }
+                                Button("还原此项到原值", systemImage: "arrow.counterclockwise") { session.revert(diff: diff) }
                                     .font(.caption).buttonStyle(.borderless)
                             }.padding(.vertical, 3)
                         }

@@ -8,14 +8,28 @@ final class SaveSession {
     private(set) var parsed: ParsedSaveDocument
     private(set) var originalDraft: SaveDraft
     private var editableDraft: SaveDraft
+    private var previousDraft: SaveDraft?
+    @ObservationIgnored private var inputBeingWritten: String?
+    @ObservationIgnored private var lastInput: String?
+    // If the user types and then erases the entire change, the preceding action is still undoable.
+    @ObservationIgnored private var undoBeforeInput: SaveDraft?
     @ObservationIgnored var didChangeDraft: ((SaveDraft) -> Void)?
     private(set) var isEditingLocked = false
     var draft: SaveDraft {
         get { editableDraft }
         set {
-            guard !isEditingLocked else { return }
-            editableDraft = newValue
-            didChangeDraft?(newValue)
+            guard !isEditingLocked, newValue != editableDraft else { return }
+            if let input = inputBeingWritten, input == lastInput {
+                if newValue == previousDraft {
+                    previousDraft = undoBeforeInput
+                    endCoalescedInput()
+                }
+            } else {
+                lastInput = inputBeingWritten
+                undoBeforeInput = lastInput == nil ? nil : previousDraft
+                previousDraft = editableDraft
+            }
+            publishDraft(newValue)
         }
     }
     private(set) var pair: SavePairData
@@ -35,14 +49,75 @@ final class SaveSession {
     }
     var diffs: [SaveDiff] { SaveDiffBuilder.build(original: originalDraft, draft: draft) }
     var hasChanges: Bool { !diffs.isEmpty }
-    func discardChanges() { draft = originalDraft }
-    func revert(diff: SaveDiff) {
-        guard !isEditingLocked else { return }
-        SaveDiffBuilder.undo(diff, original: originalDraft, draft: &editableDraft)
-        didChangeDraft?(editableDraft)
+    var canUndoLastEdit: Bool { !isEditingLocked && previousDraft != nil }
+
+    func undoLastEdit() {
+        guard !isEditingLocked, let previousDraft else { return }
+        clearUndo()
+        publishDraft(previousDraft)
     }
-    func setEditingLocked(_ locked: Bool) { isEditingLocked = locked }
+
+    func withCoalescedInput(_ key: String, _ write: () -> Void) {
+        guard !isEditingLocked else { return }
+        let outerInput = inputBeingWritten
+        inputBeingWritten = key
+        defer { inputBeingWritten = outerInput }
+        write()
+    }
+
+    func endCoalescedInput(_ key: String? = nil) {
+        guard key == nil || key == lastInput else { return }
+        lastInput = nil
+        undoBeforeInput = nil
+    }
+
+    func updateDraft(_ change: (inout SaveDraft) -> Void) {
+        guard !isEditingLocked else { return }
+        var updated = editableDraft
+        change(&updated)
+        draft = updated
+    }
+
+    func discardChanges() {
+        guard !isEditingLocked else { return }
+        clearUndo()
+        publishDraft(originalDraft)
+    }
+
+    func revert(diff: SaveDiff) {
+        updateDraft { draft in
+            SaveDiffBuilder.undo(diff, original: originalDraft, draft: &draft)
+        }
+    }
+
+    fileprivate func installRecoveredDraft(_ recovered: SaveDraft) {
+        clearUndo()
+        publishDraft(recovered)
+    }
+
+    private func publishDraft(_ value: SaveDraft) {
+        editableDraft = value
+        didChangeDraft?(value)
+    }
+
+    private func clearUndo() {
+        previousDraft = nil
+        endCoalescedInput()
+    }
+
+    fileprivate func close() {
+        clearUndo()
+        didChangeDraft = nil
+        setEditingLocked(true)
+    }
+
+    func setEditingLocked(_ locked: Bool) {
+        isEditingLocked = locked
+        if locked { endCoalescedInput() }
+    }
+
     func replaceParsed(_ newParsed: ParsedSaveDocument, pair: SavePairData, snapshot: FarmSnapshot) {
+        clearUndo()
         parsed = newParsed; originalDraft = newParsed.draft; editableDraft = newParsed.draft; self.pair = pair
         farmSnapshot = snapshot
     }
@@ -50,7 +125,11 @@ final class SaveSession {
 
 @Observable @MainActor
 final class EditorStore {
-    private(set) var session: SaveSession?
+    private(set) var session: SaveSession? {
+        willSet {
+            if session !== newValue { session?.close() }
+        }
+    }
     private(set) var isBusy = false
     var busyMessage = "正在处理存档…"
     var errorMessage: String?
@@ -355,10 +434,10 @@ final class EditorStore {
         }
     }
     func restoreRecoveredDraft() {
-        guard let recoveredDraft, let session else { return }
+        guard !isBusy, let recoveredDraft, let session else { return }
         draftRecoveryMessage = nil; self.recoveredDraft = nil
         session.setEditingLocked(false)
-        session.draft = recoveredDraft
+        session.installRecoveredDraft(recoveredDraft)
         successMessage = "已恢复上次草稿，可继续修改或检查保存。"
     }
     func discardRecoveredDraft() {
@@ -504,13 +583,11 @@ final class EditorStore {
                          operation: @escaping @MainActor () async throws -> Void) {
         guard !isBusy else { completion?(false); return }
         isBusy = true; busyMessage = message; clearMessages()
-        let initialSession = session
-        initialSession?.setEditingLocked(true)
+        session?.setEditingLocked(true)
         Task { @MainActor in
             let succeeded: Bool
             do { try await operation(); succeeded = true }
             catch { errorMessage = error.localizedDescription; succeeded = false }
-            initialSession?.setEditingLocked(false)
             session?.setEditingLocked(draftRecoveryMessage != nil)
             isBusy = false
             // Callbacks can dismiss the editor, open another source, or start a

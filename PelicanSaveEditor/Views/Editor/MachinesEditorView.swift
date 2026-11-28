@@ -91,7 +91,11 @@ private struct MachineFinishPreview: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("加入草稿") {
                         let current = Set(targets.map(\.id))
-                        for i in session.draft.machines.indices where current.contains(session.draft.machines[i].id) { session.draft.machines[i].finish = true }
+                        session.updateDraft { draft in
+                            for index in draft.machines.indices where current.contains(draft.machines[index].id) {
+                                draft.machines[index].finish = true
+                            }
+                        }
                         onApplied(); dismiss()
                     }.disabled(targets.isEmpty).accessibilityIdentifier("machines.apply")
                 }

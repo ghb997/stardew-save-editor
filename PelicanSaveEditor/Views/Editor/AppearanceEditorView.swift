@@ -66,7 +66,8 @@ struct AppearanceEditorView: View {
                     .accessibilityIdentifier("editor.appearance.category")
 
                     LabeledContent("直接输入编号") {
-                        TextField("编号", value: selectedAppearanceBinding, format: .number.grouping(.never))
+                        DraftTextField("编号", session: session, value: selectedAppearanceBinding, format: .number.grouping(.never))
+                            .id(appearanceCategory)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .accessibilityIdentifier("editor.appearance.number")
@@ -92,11 +93,14 @@ struct AppearanceEditorView: View {
                 if hasAppearanceChanges {
                     Section("外观草稿") {
                         Button("恢复原始外观", systemImage: "arrow.uturn.backward") {
-                            session.draft.gender = session.originalDraft.gender
-                            session.draft.hair = session.originalDraft.hair
-                            session.draft.skin = session.originalDraft.skin
-                            session.draft.accessory = session.originalDraft.accessory
-                            session.draft.appearanceColors = session.originalDraft.appearanceColors
+                            let original = session.originalDraft
+                            session.updateDraft { draft in
+                                draft.gender = original.gender
+                                draft.hair = original.hair
+                                draft.skin = original.skin
+                                draft.accessory = original.accessory
+                                draft.appearanceColors = original.appearanceColors
+                            }
                         }
                     }
                 }

@@ -66,10 +66,12 @@ struct AnimalsEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .alert("将全部动物恢复最佳状态？", isPresented: $showingMaxConfirmation) {
                 Button("恢复最佳状态") {
-                    for index in session.draft.animals.indices {
-                        session.draft.animals[index].friendship = 1_000
-                        session.draft.animals[index].happiness = 255
-                        session.draft.animals[index].fullness = 255
+                    session.updateDraft { draft in
+                        for index in draft.animals.indices {
+                            draft.animals[index].friendship = 1_000
+                            draft.animals[index].happiness = 255
+                            draft.animals[index].fullness = 255
+                        }
                     }
                 }
                 Button("取消", role: .cancel) {}
@@ -109,7 +111,8 @@ private struct AnimalDetailEditorView: View {
             }
 
             Section("身份") {
-                TextField("动物名称", text: nameBinding)
+                DraftTextField("动物名称", session: session, text: nameBinding)
+                    .id(animalID)
                     .accessibilityIdentifier("editor.animal.name")
                     .submitLabel(.done)
                     .onSubmit { KeyboardReturnAction.dismiss() }

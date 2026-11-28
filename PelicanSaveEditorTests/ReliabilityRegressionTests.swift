@@ -76,6 +76,192 @@ final class ReliabilityRegressionTests: XCTestCase {
                         localRootURL: root.appendingPathComponent("ImportedSaves", isDirectory: true))
     }
 
+    private func makeUndoSession() throws -> SaveSession {
+        let files = pair()
+        let parsed = try parse(files)
+        return SaveSession(source: try game(root(), pair: files), parsed: parsed, pair: files,
+                           snapshot: FarmSnapshotExtractor.extract(from: parsed.mainRoot, cropCatalog: []))
+    }
+
+    func testLatestEditUndoesOneBatchAndPublishesRestoredCheckpointOnce() throws {
+        let session = try makeUndoSession()
+        XCTAssertFalse(session.canUndoLastEdit)
+        session.draft.money = 200
+        let beforeBatch = session.draft
+        var checkpoints: [SaveDraft] = []
+        session.didChangeDraft = { checkpoints.append($0) }
+        session.updateDraft {
+            $0.money = 300
+            $0.playerName = "Robin"
+            $0.inventory[0].item?.stack = 20
+        }
+        let batch = session.draft
+        session.draft.money = 300
+        session.setEditingLocked(true)
+        session.undoLastEdit()
+        session.discardChanges()
+        XCTAssertEqual(session.draft, batch)
+        XCTAssertFalse(session.canUndoLastEdit)
+        session.setEditingLocked(false)
+        session.undoLastEdit()
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft, beforeBatch)
+        XCTAssertFalse(session.canUndoLastEdit)
+        XCTAssertEqual(checkpoints, [batch, beforeBatch])
+    }
+
+    func testOneTextEntryIsOneEditAcrossCallbacksAndARefocusStartsANewEdit() throws {
+        let session = try makeUndoSession()
+        let baseline = session.draft
+        session.withCoalescedInput("name") { session.draft.playerName = "A" }
+        session.withCoalescedInput("name") { session.draft.playerName = "Ab" }
+        session.endCoalescedInput("name")
+        session.withCoalescedInput("name") { session.draft.playerName = "Abc" }
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft.playerName, "Ab")
+
+        session.withCoalescedInput("name") { session.draft.playerName = "Robin" }
+        session.withCoalescedInput("farm") { session.draft.farmName = "O" }
+        session.endCoalescedInput("name")
+        session.withCoalescedInput("farm") { session.draft.farmName = "Oak" }
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft.farmName, baseline.farmName)
+        XCTAssertEqual(session.draft.playerName, "Robin")
+
+        session.draft.money = 999
+        session.withCoalescedInput("name") { session.draft.playerName = "Rob" }
+        session.withCoalescedInput("name") { session.draft.playerName = "Robin" }
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft.money, baseline.money)
+        XCTAssertEqual(session.draft.playerName, "Robin")
+    }
+
+    func testUndoAfterRevertingLastDiffWorksEvenWithNoRemainingDiffs() throws {
+        let session = try makeUndoSession()
+        session.draft.money = 200
+        let diff = try XCTUnwrap(session.diffs.first { $0.id == "player.money" })
+        session.revert(diff: diff)
+        XCTAssertFalse(session.hasChanges)
+        XCTAssertTrue(session.canUndoLastEdit)
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft.money, 200)
+        XCTAssertFalse(session.canUndoLastEdit)
+        session.draft.money = 300
+        session.discardChanges()
+        XCTAssertEqual(session.draft, session.originalDraft)
+        XCTAssertFalse(session.canUndoLastEdit)
+    }
+
+    func testFailedSaveKeepsUndoAndSuccessfulSaveStartsNewHistory() async throws {
+        let root = try root()
+        let files = try imported(root, pair: pair())
+        let store = EditorStore(worker: worker(root))
+        try await waitUntilIdle(store)
+        store.openLocalCopy(try XCTUnwrap(store.localCopies.first))
+        try await waitUntilIdle(store)
+        let session = try XCTUnwrap(store.session)
+        session.draft.money = 200
+        session.draft.money = -1
+        store.save(showSuccess: false)
+        try await waitUntilIdle(store)
+        XCTAssertNotNil(store.errorMessage)
+        XCTAssertEqual(try Data(contentsOf: files.mainURL), pair().main)
+        XCTAssertTrue(session.canUndoLastEdit)
+        session.undoLastEdit()
+        XCTAssertEqual(session.draft.money, 200)
+        session.draft.money = 250
+        store.save(showSuccess: false)
+        try await waitUntilIdle(store)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(session.originalDraft.money, 250)
+        XCTAssertFalse(session.canUndoLastEdit)
+    }
+
+    func testUndoSaveWriteBackAndReimportPreservesBothGameFiles() async throws {
+        let root = try root()
+        let extra = "<customData><entry>Keep this farm record</entry></customData>"
+        let target = try game(root, pair: pair(extra: extra))
+        let urls = [target.mainURL, try XCTUnwrap(target.infoURL)]
+        let store = EditorStore(worker: worker(root))
+        try await waitUntilIdle(store)
+        store.openCopiedFiles(urls)
+        try await waitUntilIdle(store)
+        let editing = try XCTUnwrap(store.session)
+        editing.draft.money = 200
+        editing.draft.money = 300
+        editing.undoLastEdit()
+        XCTAssertEqual(editing.draft.money, 200)
+        store.save(showSuccess: false)
+        try await waitUntilIdle(store)
+        XCTAssertNil(store.errorMessage)
+
+        var review: VerifiedExportReview?
+        store.prepareExport(directory: target.mainURL.deletingLastPathComponent()) { review = $0 }
+        try await waitUntilIdle(store)
+        var didWrite = false
+        store.commitExport(try XCTUnwrap(review)) { didWrite = $0 }
+        try await waitUntilIdle(store)
+        XCTAssertTrue(didWrite)
+
+        store.openCopiedFiles(urls)
+        try await waitUntilIdle(store)
+        XCTAssertNil(store.errorMessage)
+        let reimported = try XCTUnwrap(store.session)
+        XCTAssertFalse(reimported === editing)
+        XCTAssertNotEqual(reimported.source.mainURL, editing.source.mainURL)
+        XCTAssertEqual(reimported.draft.money, 200)
+        XCTAssertFalse(reimported.canUndoLastEdit)
+        XCTAssertEqual(reimported.pair.main, try Data(contentsOf: urls[0]))
+        XCTAssertEqual(try XCTUnwrap(reimported.pair.info), try Data(contentsOf: urls[1]))
+        let info = try XCTUnwrap(reimported.parsed.infoRoot)
+        XCTAssertEqual(reimported.parsed.mainRoot.child(named: "player")?.int(named: "money"), 200)
+        XCTAssertEqual(info.int(named: "money"), 200)
+        let expected = try parse(pair(money: 200, extra: extra))
+        XCTAssertTrue(reimported.parsed.mainRoot.semanticallyEquals(expected.mainRoot))
+        XCTAssertTrue(info.semanticallyEquals(try XCTUnwrap(expected.infoRoot)))
+    }
+
+    func testSwitchAndRestartRecoverUndoneDraftWithoutRevivingUndoHistory() async throws {
+        let root = try root()
+        let first = try imported(root, pair: pair())
+        let other = try imported(root, pair: pair(money: 777, identity: "99"))
+        let store = EditorStore(worker: worker(root))
+        try await waitUntilIdle(store)
+        let firstID = first.mainURL.deletingLastPathComponent().lastPathComponent
+        let otherID = other.mainURL.deletingLastPathComponent().lastPathComponent
+        let firstRecord = try XCTUnwrap(store.localCopies.first { $0.id == firstID })
+        let otherRecord = try XCTUnwrap(store.localCopies.first { $0.id == otherID })
+        store.openLocalCopy(firstRecord)
+        try await waitUntilIdle(store)
+        let session = try XCTUnwrap(store.session)
+        session.draft.money = 200
+        session.draft.money = 300
+        session.undoLastEdit()
+        session.draft.favoriteThing = "Fish"
+        store.openLocalCopy(otherRecord)
+        try await waitUntilIdle(store)
+        XCTAssertFalse(session.canUndoLastEdit)
+        XCTAssertFalse(try XCTUnwrap(store.session).canUndoLastEdit)
+        XCTAssertEqual(store.session?.draft.money, 777)
+        session.draft.money = 888
+        store.closeSession()
+        try await waitUntilIdle(store)
+        let restarted = EditorStore(worker: worker(root))
+        try await waitUntilIdle(restarted)
+        restarted.openLocalCopy(firstRecord)
+        try await waitUntilIdle(restarted)
+        XCTAssertTrue(restarted.canRecoverDraft)
+        restarted.restoreRecoveredDraft()
+        let recovered = try XCTUnwrap(restarted.session)
+        XCTAssertFalse(recovered.canUndoLastEdit)
+        XCTAssertEqual(recovered.draft.money, 200)
+        XCTAssertEqual(recovered.draft.favoriteThing, "Fish")
+        recovered.draft.money = 345
+        recovered.undoLastEdit()
+        XCTAssertEqual(recovered.draft.money, 200)
+        await restarted.flushDraft()
+    }
+
     func testMixedXMLTextCDATAWhitespaceAndCarriageReturnsSurviveMoneyEdit() throws {
         let extra = "<extension a=\"x&#13;&#10;&#9;y\">before<value>kept</value><![CDATA[after<&>]]></extension><preserved xml:space=\"preserve\"> <a/>\n <b/> </preserved><line>first&#13;second</line>"
         let original = try parse(pair(extra: extra))

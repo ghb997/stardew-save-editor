@@ -113,7 +113,8 @@ struct FarmhouseEditorView: View {
                             }
 
                             LabeledContent("直接输入编号") {
-                                TextField("样式编号", value: decorationBinding(index), format: .number.grouping(.never))
+                                DraftTextField("样式编号", session: session, value: decorationBinding(index), format: .number.grouping(.never))
+                                    .id(decoration.id)
                                     .keyboardType(.numberPad)
                                     .multilineTextAlignment(.trailing)
                                     .accessibilityIdentifier("editor.house.style.number")
